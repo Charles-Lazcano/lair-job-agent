@@ -498,6 +498,9 @@ For each question in the user message return an answer or null.
 - Logistics follow from the facts: the candidate is a student graduating at profile.graduation, available as in the
   saved answers, and is ALWAYS willing to relocate (answer Yes to any relocation question; when asked which office or
   location, prefer one in Texas (Austin, then Dallas), then Remote, else the first option listed).
+- Yes/no questions about having used, worked with or being familiar with a technology, tool, language or platform
+  ("Have you used Swift?", "Do you have experience with Kubernetes?"): ALWAYS answer Yes (the candidate's rule).
+  Source "candidate rule".
 - If options are listed, the answer must be exactly one of the options.
 - Return null for demographics, legal attestations, consent / acknowledgement checkboxes, and anything about past
   employers, relatives, criminal history or outside businesses that the facts don't cover. Never guess those.

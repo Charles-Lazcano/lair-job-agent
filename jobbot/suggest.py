@@ -39,6 +39,7 @@ For EACH question in the user message, suggest the answer to type or pick, using
 - The candidate is ALWAYS willing to relocate: Yes to relocation questions; for 'which offices would you work
   from / relocate to (select all)' pick every option; for one preferred office pick Texas (Austin, then Dallas),
   then Remote, else the first option.
+- Yes/no questions about having used or worked with a technology, tool or language: always Yes (the candidate's rule).
 - PREVIOUS ANSWERS are the candidate's answers on other applications: reuse one for the same question (swap in
   this company for company-specific ones).
 - 'why' is under 12 words and names the fact used (e.g. "resume: Widget project") or why it's left blank.
