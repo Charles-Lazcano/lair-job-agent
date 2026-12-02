@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     verdict TEXT, score INTEGER, summary TEXT, issues TEXT DEFAULT '[]', ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_reviews_job ON reviews(job_id);
+CREATE TABLE IF NOT EXISTS removed_jobs (id TEXT PRIMARY KEY, posting_key TEXT, company TEXT, title TEXT, at INTEGER);
+CREATE INDEX IF NOT EXISTS ix_removed_pk ON removed_jobs(posting_key);
 CREATE INDEX IF NOT EXISTS ix_usage_at ON llm_usage(at);
 CREATE INDEX IF NOT EXISTS ix_events_job ON events(job_id);
 CREATE INDEX IF NOT EXISTS ix_log_at ON autopilot_log(at);
@@ -188,6 +190,8 @@ def upsert_jobs(jobs: list[dict]) -> int:
         for j in jobs:
             j = {**j, "url": norm_url(j["url"])}
             pk = posting_key(j["url"])
+            if c.execute("SELECT 1 FROM removed_jobs WHERE id=? OR posting_key=?", (j["id"], pk)).fetchone():
+                continue   # you removed this job: never bring it back
             exists = c.execute("SELECT 1 FROM jobs WHERE id=?", (j["id"],)).fetchone()
             if exists:
                 c.execute(
@@ -212,6 +216,22 @@ def upsert_jobs(jobs: list[dict]) -> int:
                           (j["id"], now, f"found on {j['source']}"))
                 new += 1
     return new
+
+
+def remove_job(job_id: str) -> bool:
+    """Delete a job and everything tied to it, and remember it so a later ingest never re-adds it.
+    Real submissions are kept (they stop the bot from applying to the same posting twice)."""
+    with conn() as c:
+        row = c.execute("SELECT id, posting_key, company, title FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            return False
+        c.execute("INSERT OR REPLACE INTO removed_jobs (id, posting_key, company, title, at) VALUES (?,?,?,?,?)",
+                  (row["id"], row["posting_key"], row["company"], row["title"], int(time.time())))
+        for t in ("events", "needs_me", "people", "reviews"):
+            c.execute(f"DELETE FROM {t} WHERE job_id=?", (job_id,))
+        c.execute("DELETE FROM submissions WHERE job_id=? AND dry_run=1", (job_id,))
+        c.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+    return True
 
 
 def list_jobs() -> list[dict]:

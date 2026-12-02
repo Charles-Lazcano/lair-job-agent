@@ -23,7 +23,7 @@ Codex CLI as a second reviewer, Gmail API, vanilla JS + Canvas 2D. About 6k line
 | **Score** | Claude Haiku rates fit 0-100 in one nightly Message Batches job (half price). The autopilot only acts on recent postings above a threshold, newest first. |
 | **Tailor** | Claude Sonnet reorders and rewords the candidate's real experience into Jake's Resume format (HTML to PDF, plus a `.tex` for Overleaf). A validator rejects any company, date, project or number that isn't in the source resume. |
 | **Review** | The Codex CLI checks every tailored resume and email against the source facts, with structured JSON output. Claude revises once; anything still blocked is held for a person. |
-| **Apply** | Playwright fills Greenhouse, Lever and Ashby forms: text fields, React comboboxes, radio and checkbox groups, date pickers and file uploads. Questions it can't answer from the profile go to a **Needs me** queue. |
+| **Apply** | Playwright fills Greenhouse, Lever and Ashby forms: text fields, React comboboxes, radio and checkbox groups, date pickers and file uploads. Free-text questions ("why this role?", cover letters) are drafted from the resume and job description, and every answer is remembered: generic ones are reused on later forms, company-specific ones guide the next draft. Questions it still can't answer go to a **Needs me** queue. |
 | **Outreach** | Drafts short emails to recruiters and engineers through the user's Gmail (OAuth), only to verified addresses, inside quiet hours, with an opt-out line. |
 
 ## Architecture
@@ -55,6 +55,8 @@ flowchart LR
 - **Safe by default.** `DRY_RUN=true` fills forms and screenshots them without submitting. There are daily caps, a
   company blocklist, quiet hours for email, and no automation of LinkedIn messaging. Workday and iCIMS are left to
   the user.
+- **Answer memory.** `memory.py` stores every answer that goes into a form. Generic questions are auto-filled next
+  time with no LLM call; answers that name a company are only passed to the drafting step as references.
 - **Exact matching where mistakes are costly.** School and demographic dropdowns only accept an exact or configured
   match (never a similar-looking campus); otherwise the question goes to the user.
 - **Local-only security.** Servers bind to `127.0.0.1`. Login uses a scrypt password hash and an HMAC-signed session

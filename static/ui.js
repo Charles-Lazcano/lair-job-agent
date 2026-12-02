@@ -214,6 +214,7 @@
         <button class="btn small" data-act="prefill">Open &amp; prefill</button>
         <button class="btn small" data-act="autoapply">Auto-apply (dry run)</button>
         <button class="btn small" data-act="applied">Mark applied</button>
+        <button class="btn small danger" data-act="remove">Remove job</button>
       </div>
       <div class="hint">Open &amp; prefill stops before Submit. Auto-apply here is always a dry run: it fills the form, screenshots it and logs what it would do.</div>
       <h3>Resume used</h3>
@@ -265,6 +266,7 @@
     if (b && current) {
       const id = current.id, act = b.dataset.act;
       if (act === 'applied') return setStatus(id, 'applied');
+      if (act === 'remove') return removeJob(b, id, current.company);
       b.disabled = true; LairUI.agentBusy = true; pushFeed(LABEL[act] + ': ' + current.company);
       try {
         const res = await apiBudget('POST', `/api/jobs/${encodeURIComponent(id)}/${act}`, act === 'autoapply' ? { dry_run: true } : undefined);
@@ -359,6 +361,23 @@
     }));
     fillSuggestions(needs);
   }
+  // ---------------- remove job (two clicks: deletes it everywhere and it never comes back on ingest) ----------------
+  async function removeJob(b, id, name) {
+    if (!b.classList.contains('confirm')) {
+      b.classList.add('confirm'); b.textContent = 'Click again to remove';
+      setTimeout(() => { if (b.isConnected && !b.disabled) { b.classList.remove('confirm'); b.textContent = 'Remove job'; } }, 5000);
+      return false;
+    }
+    b.disabled = true;
+    try {
+      await api('DELETE', `/api/jobs/${encodeURIComponent(id)}`);
+      jobs = jobs.filter(j => j.id !== id); stats();
+      if (current && current.id === id) closeDrawer();
+      toast(`${name} removed. It won't come back on the next refresh.`);
+      if (view === 'autopilot') renderAutopilot(); else render();
+      poll(); return true;
+    } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'Remove job'; b.classList.remove('confirm'); return false; }
+  }
   // ---------------- ready to submit ----------------
   const readyHTML = r => `<div class="ready-card" data-rid="${esc(r.id)}">
       <div class="ready-main"><div><b>${esc(r.company)}</b> <span class="kind ${esc(r.kind)}">${r.kind === 'intern' ? 'Intern' : 'New grad'}</span> ${r.fit != null ? `<span class="fit ${r.fit >= 70 ? 'hi' : 'mid'}" title="${esc(r.fit_reason)}">${r.fit}</span>` : ''}</div>
@@ -368,10 +387,12 @@
         ${r.screenshot ? `<a class="btn small" href="/shots/${encodeURIComponent(r.screenshot)}" target="_blank">Screenshot</a>` : ''}
         <a class="btn small" href="${esc(r.url)}" target="_blank" rel="noopener">Posting ↗</a>
         <button class="btn small primary" data-ready="open">Open to submit</button>
-        <button class="btn small" data-ready="done">I submitted it</button></div></div>`;
+        <button class="btn small" data-ready="done" title="You pressed Submit on the site: marks it applied and done">I submitted it</button>
+        <button class="btn small danger" data-ready="remove">Remove job</button></div></div>`;
   $('#view-autopilot').addEventListener('click', async e => {
     const b = e.target.closest('[data-ready]'); if (!b) return;
     const card = b.closest('.ready-card'), id = card.dataset.rid, name = card.querySelector('b').textContent;
+    if (b.dataset.ready === 'remove') { await removeJob(b, id, name); return; }
     if (b.dataset.ready === 'open') {   // fills the form and leaves it open; the app never presses Submit
       b.disabled = true; b.textContent = 'Filling...';
       try { const r = await api('POST', `/api/jobs/${encodeURIComponent(id)}/autoapply`, { dry_run: true, keep_open: true });
@@ -387,7 +408,7 @@
       }
       b.disabled = true;
       try { await api('POST', `/api/jobs/${encodeURIComponent(id)}/mark_submitted`);
-        toast(`${name} is on your Applied list with the resume it used.`); renderAutopilot(); loadJobs(); poll(); }
+        toast(`${name}: marked applied and done. It's on your Applied list with the resume it used.`); renderAutopilot(); loadJobs(); poll(); }
       catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'I submitted it'; b.classList.remove('confirm'); }
     }
   });
@@ -412,7 +433,7 @@
       ${(n.questions || []).map((q, i) => { const s = (n.suggestions || {})[q] || null;
         return `<label for="nq-${n.id}-${i}">${esc(q)}</label><input type="text" id="nq-${n.id}-${i}" data-q="${esc(q)}" value="${esc(s?.suggestion || '')}" placeholder="${s ? 'Only you can answer this' : 'Your answer (saved for next time)'}"${s?.suggestion ? ' class="suggested"' : ''}>
         <div class="hint sugg-why" data-why="${n.id}-${i}">${s ? (s.suggestion ? 'Suggested: ' : '') + esc(s.why || '') : ((n.questions || []).length ? '<span class="sugg-wait">getting a suggestion...</span>' : '')}</div>`; }).join('')}
-      <div class="row">${(n.questions || []).length ? '<button class="btn small primary" data-need="answer">Save answers + retry</button>' : ''}${n.job_id && n.kind === 'apply' ? `<button class="btn small" data-need="open" title="Saves what you typed, fills everything the bot can, and opens the application so you answer the rest and press Submit yourself">${(n.questions || []).length ? 'Save + open to finish myself' : 'Open to finish myself'}</button><button class="btn small" data-need="submitted" title="You pressed Submit on the site">I submitted it</button>` : ''}<button class="btn small" data-need="done">Mark done</button></div></div>`;
+      <div class="row">${(n.questions || []).length ? '<button class="btn small" data-need="answer" title="Saves your answers; the autopilot retries this job">Save answers + retry</button>' : ''}${n.job_id && n.kind === 'apply' ? `<button class="btn small primary" data-need="open" title="Saves what you typed, fills every field it can, and leaves the form open in the bot browser for you to review. It never presses Submit.">${(n.questions || []).length ? 'Save + fill form' : 'Fill form'}</button>` : ''}${n.job_id ? `<button class="btn small" data-need="submitted" title="You pressed Submit on the site: marks it applied and done">I submitted it</button><button class="btn small danger" data-need="remove">Remove job</button>` : '<button class="btn small" data-need="done">Dismiss</button>'}</div></div>`;
   $('#view-autopilot').addEventListener('click', async e => {
     if (e.target.id === 'ap-run') {
       e.target.disabled = true; e.target.textContent = 'Running...'; LairUI.agentBusy = true;
@@ -424,6 +445,7 @@
     const b = e.target.closest('[data-need]'); if (!b) return;
     const card = b.closest('.need'), answers = {};
     const need = needs_cache.find(x => String(x.id) === card.dataset.nid) || {};
+    if (b.dataset.need === 'remove') { await removeJob(b, need.job_id, need.title ? need.title.split(' - ')[0] : 'Job'); return; }
     if (b.dataset.need === 'answer' || b.dataset.need === 'open') card.querySelectorAll('input[data-q]').forEach(i => { if (i.value.trim()) answers[i.dataset.q] = i.value.trim(); });
     if (b.dataset.need === 'open') {   // save answers, fill what the bot can, leave the form open for you; never submits
       b.disabled = true; const label = b.textContent; b.textContent = 'Filling...'; LairUI.agentBusy = true;
@@ -432,7 +454,7 @@
         const r = await api('POST', `/api/jobs/${encodeURIComponent(need.job_id)}/autoapply`, { partial: true });
         const left = (r.questions || []).length;
         toast(r.status === 'open_partial'
-          ? `The application is open in the bot browser${left ? `: answer the ${left} empty question${left > 1 ? 's' : ''} yourself` : ''}, press Submit there, then click "I submitted it". Nothing was submitted.`
+          ? `Filled and left open in the bot browser${left ? `. ${left} question${left > 1 ? 's' : ''} need${left > 1 ? '' : 's'} you` : ''}. Review it, press Submit there yourself, then click "I submitted it". Nothing was submitted.`
           : `${r.reason || r.status}`, r.status !== 'open_partial');
       } catch (err) { toast(err.message, true); }
       finally { b.disabled = false; b.textContent = label; LairUI.agentBusy = false; }
@@ -446,7 +468,7 @@
       }
       b.disabled = true;
       try { await api('POST', `/api/jobs/${encodeURIComponent(need.job_id)}/mark_submitted`);
-        toast('Moved to your Applied list.'); renderAutopilot(); loadJobs(); poll(); }
+        toast('Marked applied and done. It\'s on your Applied list.'); renderAutopilot(); loadJobs(); poll(); }
       catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'I submitted it'; b.classList.remove('confirm'); }
       return;
     }

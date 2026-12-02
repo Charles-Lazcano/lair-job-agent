@@ -225,8 +225,19 @@ def mark_submitted(job_id: str):
         fields["applied_at"] = int(time.time())
     db.update_job(job_id, **fields)
     db.execute("UPDATE needs_me SET resolved=1 WHERE job_id=? AND resolved=0", (job_id,))
-    db.add_event(job_id, "you submitted it yourself from the filled form")
+    from jobbot.submit import submission_key   # the autopilot never applies to this company + role again
+    db.execute("INSERT OR REPLACE INTO submissions (key, job_id, at, screenshot, dry_run) VALUES (?,?,?,NULL,0)",
+               (submission_key(cur), job_id, int(time.time())))
+    db.add_event(job_id, "you submitted it yourself: marked applied and done")
     return _job_or_404(job_id)
+
+
+@app.delete("/api/jobs/{job_id}")
+def remove_job(job_id: str):
+    """Remove job: deletes it everywhere (board, Ready, Needs me) and keeps it from coming back on the next ingest."""
+    _job_or_404(job_id, full=False)
+    db.remove_job(job_id)
+    return {"ok": True}
 
 
 @app.patch("/api/people/{pid}")
@@ -395,12 +406,21 @@ def save_need_answers(nid: int, body: dict = Body(default={})):
     from jobbot.submit import save_answer
     if not db.rows("SELECT 1 FROM needs_me WHERE id=?", (nid,)):
         raise HTTPException(404, "not found")
+    from jobbot import memory
+    need = db.rows("SELECT job_id FROM needs_me WHERE id=?", (nid,))[0]
+    job = db.get_job(need["job_id"], full=False) if need.get("job_id") else None
     n = 0
     for q, a in (body.get("answers") or {}).items():
         if str(a).strip():
-            save_answer(q.split(" (options:")[0], str(a).strip())
+            _keep_answer(q, str(a).strip(), job, save_answer, memory)
             n += 1
     return {"ok": True, "saved": n}
+
+
+def _keep_answer(q: str, a: str, job, save_answer, memory) -> None:
+    """Your Needs-me answer: remembered for future applications. Company-specific ones (naming this company,
+    'why us') are kept as references for drafting, not auto-filled word for word elsewhere."""
+    memory.remember(q.split(" (options:")[0], a, "you (Needs me)", job)   # generic ones also go into the answer bank
 
 
 @app.post("/api/needs/{nid}")
@@ -413,9 +433,11 @@ def resolve_needs(nid: int, body: dict = Body(default={})):
         raise HTTPException(404, "not found")
     n = rows[0]
     answers = body.get("answers") or {}
+    from jobbot import memory
+    job = db.get_job(n["job_id"], full=False) if n.get("job_id") else None
     for q, a in answers.items():
         if str(a).strip():
-            save_answer(q.split(" (options:")[0], str(a).strip())
+            _keep_answer(q, str(a).strip(), job, save_answer, memory)
     db.execute("UPDATE needs_me SET resolved=1 WHERE id=?", (nid,))
     if n["kind"] == "apply" and n["job_id"] and answers and body.get("retry", True):
         db.update_job(n["job_id"], auto_state=None)

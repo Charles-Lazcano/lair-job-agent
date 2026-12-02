@@ -54,15 +54,26 @@ class _Worker:
         return self.pw
 
     async def headed_ctx(self):
+        """The bot browser (your visible window, profile in data/browser-profile).
+
+        It runs as its OWN process and the app connects to it over the DevTools port (localhost only), so a server
+        restart (uvicorn --reload after a code edit, the watchdog) never closes a form you're reviewing. Closing the
+        window yourself ends it; the next action starts a fresh one."""
         if self.headed is not None:
-            return self.headed  # reset to None by the close handler below
+            return self.headed  # reset to None when the browser goes away
         pw = await self._pw()
-        BROWSER_PROFILE.mkdir(parents=True, exist_ok=True)
-        self.headed = await pw.chromium.launch_persistent_context(
-            str(BROWSER_PROFILE), headless=False, viewport=None,
-            args=["--start-maximized", "--disable-blink-features=AutomationControlled"],
-        )
-        self.headed.on("close", lambda *_: setattr(self, "headed", None))
+        browser = await _connect(pw)
+        if browser is None:
+            _launch_detached(pw.chromium.executable_path)
+            for _ in range(60):
+                await asyncio.sleep(0.25)
+                browser = await _connect(pw)
+                if browser:
+                    break
+        if browser is None:
+            raise RuntimeError(f"the bot browser didn't start (DevTools port {CDP_PORT})")
+        self.headed = browser.contexts[0] if browser.contexts else await browser.new_context(viewport=None)
+        browser.on("disconnected", lambda *_: setattr(self, "headed", None))
         return self.headed
 
     async def headless_browser(self):
@@ -70,6 +81,35 @@ class _Worker:
             pw = await self._pw()
             self.headless = await pw.chromium.launch(headless=True)
         return self.headless
+
+
+CDP_PORT = 9333   # DevTools port of the bot browser, bound to 127.0.0.1 only
+
+
+async def _connect(pw):
+    """Attach to an already-running bot browser, or None."""
+    try:
+        return await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}", timeout=3000)
+    except Exception:
+        return None
+
+
+def _launch_detached(exe: str) -> None:
+    """Start Chromium as an independent process that outlives the app (and its --reload restarts)."""
+    import subprocess
+    BROWSER_PROFILE.mkdir(parents=True, exist_ok=True)
+    args = [exe, f"--user-data-dir={BROWSER_PROFILE}", f"--remote-debugging-port={CDP_PORT}",
+            "--remote-debugging-address=127.0.0.1", "--start-maximized", "--no-first-run",
+            "--no-default-browser-check", "--disable-blink-features=AutomationControlled", "about:blank"]
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_BREAKAWAY_FROM_JOB
+    try:
+        subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=sys.platform != "win32")
+    except OSError:   # some job objects forbid breakaway: start it without that flag
+        subprocess.Popen(args, creationflags=flags & ~getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 W = _Worker()

@@ -108,6 +108,9 @@ COLLECT_JS = r"""
     el.setAttribute('data-jb', String(i));
     let label = labelFor(el);
     if (!label || label === el.name) label = questionFor(el) || label;   // e.g. Lever "cards" questions
+    // a box labeled only "Type your response" / "Your answer": the real question is the text above it
+    if (/^\W*(type|enter|write) (your|an?) (response|answer|text)|^\W*your (response|answer)\W*$|^\W*(answer|response)\W*$/i.test(label || ''))
+      label = questionFor(el) || label;
     const isChoice = type === 'radio' || type === 'checkbox';
     let q = isChoice ? questionFor(el) : '';
     if (isChoice && q && label === q) label = optionText(el, q) || label;   // option text, not the question again
@@ -172,7 +175,8 @@ def save_answer(question: str, answer: str) -> None:
     first = next((i for i, l in enumerate(lines) if l.startswith("- match:")), len(lines))
     while first > 0 and lines[first - 1].startswith("#") and "answer sheet" in lines[first - 1]:
         first -= 1                                   # never inside / after the generated block's start marker
-    new = "".join(lines[:first]) + "# saved from Needs me\n" + entry + "".join(lines[first:])
+    head = "" if first > 0 and lines[first - 1].startswith("# saved from Needs me") else "# saved from Needs me\n"
+    new = "".join(lines[:first]) + head + entry + "".join(lines[first:])
     if new.strip().endswith("[]"):
         new = new.rstrip()[:-2] + "\n"
     yaml.safe_load(new)                              # must still parse before we write it
@@ -291,6 +295,10 @@ def _as_date(ans: str, iso: bool = False) -> str | None:
 
 SKILLS_Q = re.compile(r"(which|what|select|check)\b.{0,60}\b(programming languages?|languages|frameworks?|libraries|tools|technologies|databases|cloud platforms?)|experience (with|using)\b.{0,40}\b(languages|frameworks|tools|technologies)", re.I)
 _RESUME_TEXT: list[str] = []
+
+
+RELOC_MULTI = re.compile(r"(willing|able|open) to (work (from|in|at)|relocate|commute)|relocat\w* to|"
+                         r"(which|what) (of our )?(offices?|locations?).{0,40}(work|relocate|consider)", re.I)
 
 
 def _resume_backs(option: str) -> bool:
@@ -415,6 +423,13 @@ def plan_form(col: dict, profile: dict, bank: list[dict], resume: str, uploaded:
             elif req:
                 unknown.append(q or clean_label(opts[0]["label"]))
             continue
+        # "Which offices would you be willing to work from / relocate to? Select all": you're always willing to
+        # relocate, so every office is ticked (never a "none of these" / "not willing" option)
+        if typ == "checkbox" and len(opts) > 1 and RELOC_MULTI.search(q):
+            picks = [o for o in opts if not re.search(r"\bnone\b|not willing|\bno\b|prefer not|other", clean_label(o["label"]), re.I)]
+            if picks:
+                actions += [("check", o, True) for o in picks]
+                continue
         # "Which languages / frameworks have you used?" (check all that apply): tick every option your resume backs up
         if typ == "checkbox" and SKILLS_Q.search(q) and not re.search(r"speak|spoken|fluent", q, re.I):
             picks = [o for o in opts if _resume_backs(clean_label(o["label"]))]
@@ -476,19 +491,27 @@ class _FormAnswers(BaseModel):
 
 FORM_RULES = """You fill job application questions for a candidate using ONLY the facts provided.
 For each question in the user message return an answer or null.
-- Answer only if a provided fact directly supports it; set "source" to the fact you used (e.g. "profile.graduation").
+- Answer when a provided fact supports it; set "source" to the fact you used (e.g. "profile.graduation",
+  "saved answers", "previous answer", "resume").
+- PREVIOUS ANSWERS are answers the candidate already gave on other applications. When one answers the same or a
+  near-identical question, reuse it (for a company-specific one, swap in this company and role). Source "previous answer".
+- Logistics follow from the facts: the candidate is a student graduating at profile.graduation, available as in the
+  saved answers, and is ALWAYS willing to relocate (answer Yes to any relocation question; when asked which office or
+  location, prefer one in Texas (Austin, then Dallas), then Remote, else the first option listed).
 - If options are listed, the answer must be exactly one of the options.
-- Return null for anything not covered by the facts: opinions, essays, salary, demographics, legal attestations,
-  consent checkboxes, anything about past employers or relatives not in the facts. Never guess.
-- Short answers only (under 80 characters).
+- Return null for demographics, legal attestations, consent / acknowledgement checkboxes, and anything about past
+  employers, relatives, criminal history or outside businesses that the facts don't cover. Never guess those.
+- Short answers under 80 characters, except written answers (below).
 Return JSON only."""
 
 DRAFT_RULES = """
-EXCEPTION (the candidate opted in): short written questions such as "Why do you want to work here?", "Why this
-role?", "Tell us about a project" or "What interests you about us?" MAY be answered in under 80 words, first person,
-plain and specific, using ONLY facts from the RESUME and the JOB DESCRIPTION. Never invent experience, numbers or
-feelings about the company that the job description doesn't support. No em dashes. Set source to "resume+jd".
-Still return null for salary, demographics, legal attestations and consent checkboxes."""
+WRITTEN ANSWERS (the candidate opted in): free-text questions such as "Why do you want to work here?", "Why this
+role?", "Tell us about a project", "What interests you about us?", "Type your response", a cover letter box, or any
+question that needs a sentence or more: write the answer in first person, plain and specific, built from the RESUME
+and the JOB DESCRIPTION (and PREVIOUS ANSWERS to similar questions, adapted to this company). 40 to 120 words; a cover
+letter is 120 to 200 words in 2 or 3 short paragraphs, signed with the candidate's name. Never invent experience,
+numbers, tools or feelings about the company that the job description doesn't support. No em dashes.
+Set source to "resume+jd"."""
 
 
 def drafts_allowed() -> bool:
@@ -497,38 +520,62 @@ def drafts_allowed() -> bool:
 
 
 def llm_answers(questions: list[str], profile: dict, bank: list[dict], job: dict) -> list[dict]:
-    """Ask the main model for grounded answers to the leftover questions. Returns extra answer-bank entries."""
-    from . import llm
+    """Answers for the leftover questions: remembered answers first, then the main model (grounded in the profile,
+    saved answers, resume, job description and earlier answers to similar questions). Every answer used is
+    remembered for future applications. Returns extra answer-bank entries."""
+    from . import llm, memory
     from .tailor import base_resume_text
-    qs = [q for q in questions if q and len(q) <= 300 and not EEO.search(q)]
-    if not qs or not llm.has_claude() or llm.spend()["over"]:
-        return []
+    qs = [q for q in questions if q and len(q) <= 600 and not EEO.search(q)]
+    extra, ask = [], []
+    for q in qs:   # the same generic question answered on an earlier application: reuse it, no Claude call
+        prev = memory.reuse(q, job.get("company", ""))
+        opts = re.search(r"\(options: (.*)\)$", q)
+        if prev and (not opts or prev.lower() in [o.strip().lower() for o in opts.group(1).split(",")]):
+            extra.append({"match": "^" + re.escape(clean_label(q.split(" (options:")[0])[:120]), "answer": prev})
+            db.log("form", f"reused earlier answer: {q[:90]} -> {prev[:60]}", job["id"])
+        else:
+            ask.append(q)
+    if not ask or not llm.has_claude() or llm.spend()["over"]:
+        return extra
     try:
         resume = base_resume_text(job.get("kind", "newgrad"))
     except FileNotFoundError:
         resume = ""
+    try:
+        from .tailor import experience_notes
+        notes = experience_notes()
+    except Exception:
+        notes = ""
     facts = ("PROFILE (settings.yaml):\n" + yaml.safe_dump(profile, sort_keys=False) +
-             "\nSAVED ANSWERS:\n" + yaml.safe_dump(bank, sort_keys=False) + "\nRESUME:\n" + resume[:6000])
+             "\nSAVED ANSWERS:\n" + yaml.safe_dump(bank, sort_keys=False) + "\nRESUME:\n" + resume[:6000] +
+             ("\n\nMORE TRUE FACTS (experience notes):\n" + notes[:5000] if notes else ""))
+    prev = memory.similar(ask)
+    if prev:
+        facts += "\n\nPREVIOUS ANSWERS (from the candidate's other applications):\n" + yaml.safe_dump(prev, sort_keys=False, allow_unicode=True)
     drafting = drafts_allowed()
     if drafting:
         facts += "\n\nJOB DESCRIPTION:\n" + ((db.get_job(job["id"], full=False) or {}).get("description") or "")[:6000]
-    user = f"Job: {job['title']} at {job['company']}\nQuestions:\n" + "\n".join(f"- {q}" for q in qs)
+    user = f"Job: {job['title']} at {job['company']}\nQuestions:\n" + "\n".join(f"- {q}" for q in ask)
     try:
         out = llm.parse("form", "main", llm.system_blocks(FORM_RULES + (DRAFT_RULES if drafting else ""), facts), user,
-                        _FormAnswers, job_id=job["id"], max_tokens=1500 if drafting else None)
+                        _FormAnswers, job_id=job["id"], max_tokens=3000 if drafting else None)
     except Exception as e:
         db.log("form", f"form-answer call failed: {e}", job["id"], ok=False)
-        return []
-    extra = []
+        return extra
     for a in out.answers:
-        if not a.answer or not a.source or len(a.answer) > (600 if drafting and a.source == "resume+jd" else 80):
+        written = drafting and a.source == "resume+jd"
+        if not a.answer or not a.source or len(a.answer) > (1600 if written else 120):
             continue
         q = a.question.split(" (options:")[0].strip()
         opts = re.search(r"\(options: (.*)\)$", a.question)
         if opts and a.answer.lower() not in [o.strip().lower() for o in opts.group(1).split(",")]:
             continue
         extra.append({"match": "^" + re.escape(clean_label(q)[:120]), "answer": a.answer})
-        db.log("form", f"answered from {a.source}: {q[:90]} -> {a.answer}", job["id"])
+        db.log("form", f"answered from {a.source}: {q[:90]} -> {a.answer[:80]}", job["id"])
+        try:
+            memory.remember(q, a.answer, f"claude ({a.source})", job)
+        except Exception as e:
+            db.log("form", f"couldn't remember an answer: {e}", job["id"], ok=False)
     return extra
 
 
@@ -754,11 +801,34 @@ async def _close_old_reviews(url: str) -> None:
     try:
         ctx = await browser.W.headed_ctx()
         key = url.split("?")[0].rstrip("/").removesuffix("/application").removesuffix("/apply")
+        gh = re.search(r"[?&]gh_jid=(\d+)", url)
+        if gh:   # career-site embeds: the review tab is on the Greenhouse form, matched by the job ID
+            key = None
         for p in list(ctx.pages):
-            if key and p.url.split("?")[0].rstrip("/").startswith(key):
+            if (key and p.url.split("?")[0].rstrip("/").startswith(key)) or (gh and f"token={gh.group(1)}" in p.url):
                 await p.close()
     except Exception:
         pass
+
+
+EMBED_RE = re.compile(r"greenhouse\.io/.*(embed/job_app|/jobs/\d)|jobs\.lever\.co/[^/]+/[0-9a-f-]{36}|jobs\.ashbyhq\.com/", re.I)
+
+
+async def _embedded_form_url(page, job_url: str) -> str | None:
+    """URL of an ATS application form embedded in an iframe on this page, if the top page has no form of its own."""
+    if EMBED_RE.search(page.url):
+        return None   # already on the ATS itself
+    for _ in range(10):   # embeds often load a few seconds after the page
+        for f in page.frames[1:]:
+            if EMBED_RE.search(f.url or ""):
+                return f.url
+        if await page.locator("input:not([type=hidden]):visible, textarea:visible").count() > 2:
+            return None   # the page has its own form
+        await page.wait_for_timeout(800)
+    gh = re.search(r"[?&]gh_jid=(\d+)", job_url)
+    if gh:   # Greenhouse embed that never loaded: its hosted form works from the job ID alone
+        return f"https://boards.greenhouse.io/embed/job_app?token={gh.group(1)}"
+    return None
 
 
 async def _run(job: dict, resume: str, dry_run: bool, keep_open: bool = False, partial: bool = False) -> dict:
@@ -788,6 +858,15 @@ async def _run(job: dict, resume: str, dry_run: bool, keep_open: bool = False, p
                 pass
         if re.search(r"/login|signin|sign-in|/auth", page.url, re.I):
             return {"status": "needs", "reason": "login wall", "questions": [f"Sign in required at {page.url}"]}
+        # company career sites that embed the ATS form in an iframe (pinterestcareers.com/jobs?gh_jid=...): the bot
+        # reads only the top page, so open the embedded form itself
+        emb = await _embedded_form_url(page, job["url"])
+        if emb and emb != page.url:
+            await page.goto(emb, wait_until="domcontentloaded", timeout=60000)
+            try:
+                await page.wait_for_load_state("networkidle", timeout=12000)
+            except Exception:
+                pass
         try:
             await page.wait_for_selector("input:not([type=hidden]), textarea", timeout=15000)
         except Exception:

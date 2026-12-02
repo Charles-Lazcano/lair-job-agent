@@ -36,6 +36,11 @@ For EACH question in the user message, suggest the answer to type or pick, using
 - Short written questions ("why this company", "describe a project"): draft 2-4 sentences in first person from the
   resume and job description only. No em dashes.
 - For 'highest education completed' while still enrolled, the completed level is what's finished so far.
+- The candidate is ALWAYS willing to relocate: Yes to relocation questions; for 'which offices would you work
+  from / relocate to (select all)' pick every option; for one preferred office pick Texas (Austin, then Dallas),
+  then Remote, else the first option.
+- PREVIOUS ANSWERS are the candidate's answers on other applications: reuse one for the same question (swap in
+  this company for company-specific ones).
 - 'why' is under 12 words and names the fact used (e.g. "resume: Widget project") or why it's left blank.
 Return JSON only."""
 
@@ -67,7 +72,10 @@ def for_need(nid: int, force: bool = False) -> dict:
     jd = ((job or {}).get("description") or "")[:6000]
     user = (f"JOB: {(job or {}).get('title', '')} at {(job or {}).get('company', '')}\nJOB DESCRIPTION:\n{jd}\n\nQUESTIONS:\n" +
             "\n".join(f"- {q}" for q in questions))
-    out = llm.parse("suggest", "cheap", llm.system_blocks(RULES, _facts(job)), user, _Suggestions,
+    from .memory import similar
+    prev = similar(questions)
+    facts = _facts(job) + ("\n\nPREVIOUS ANSWERS:\n" + yaml.safe_dump(prev, sort_keys=False, allow_unicode=True) if prev else "")
+    out = llm.parse("suggest", "cheap", llm.system_blocks(RULES, facts), user, _Suggestions,
                     job_id=n.get("job_id"), max_tokens=1500)
     got = {a.question.strip(): {"suggestion": a.suggestion.strip(), "why": a.why.strip()} for a in out.answers}
     result = {}
