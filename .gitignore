@@ -1,0 +1,18 @@
+.env
+data/
+resumes/base/*.pdf
+resumes/tailored/*.pdf
+__pycache__/
+*.pyc
+data/answers.yaml
+resumes/tailored/*.tex
+resumes/base/experience.md
+resumes/base/master.yaml
+resumes/base/*.tex
+
+# personal: your profile and writing rules (start from the *.example files)
+settings.yaml
+resumes/guidance.md
+resumes/backup-*/
+resumes/base/*.yaml
+.pytest_cache/

@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  /* Jake's Resume layout (github.com/jakegut/resume, MIT) rebuilt in HTML so Playwright can print it.
+     11pt Computer Modern (CMU Serif, OFL, embedded at render time), 0.5in margins, small-caps section
+     headings over a rule, bold left / right-aligned dates, italic second line, tight bullets.
+     ATS-friendly: single column, real text, standard headings, no tables or images. */
+  {{FONTS}}
+  @page { size: Letter; margin: 0.5in; }   /* Jake's margins; CSS @page wins over the PDF call's margin option */
+  .nw { white-space: nowrap; }             /* hyphenated words never split across lines: ATS text stays "course-based" */
+  body { font-family: "CMU Serif", "Latin Modern Roman", "Computer Modern", Georgia, "Times New Roman", serif;
+         font-size: 11pt; line-height: 1.18; color: #000; margin: 0;
+         /* no "fi"/"ff" ligature glyphs: some ATS text extractors read them as U+FB01 and miss "Identified" */
+         font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0; }
+  a { color: #000; text-decoration: underline; }
+  .head { text-align: center; margin-bottom: 4pt; }
+  .head h1 { font-size: 24.9pt; font-weight: bold; margin: 0; line-height: 1.1; }   /* bold, as Jake's PDF renders it */
+  .head .contact { font-size: 10pt; margin-top: 3pt; }
+  .head .sep { margin: 0 5pt; }
+  h2 { font-size: 12pt; font-weight: normal; font-variant: small-caps; margin: 7pt 0 4pt; padding-bottom: 1pt;
+       border-bottom: .6pt solid #000; letter-spacing: .3pt; }
+  .sub { margin: 0 0 3pt 9pt; }
+  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10pt; }
+  .line > span:last-child { white-space: nowrap; }
+  .line2 { font-size: 10pt; font-style: italic; }
+  .proj { font-size: 10pt; }
+  ul { margin: 1.5pt 0 3pt; padding-left: 20pt; }
+  li { font-size: 10pt; margin: 0 0 1.4pt; padding-left: 1pt; }
+  .skills { font-size: 10pt; margin-left: 9pt; line-height: 1.3; }
+  .hide { display: none; }
+</style></head>
+<body>
+  <div class="head"><h1>{{NAME}}</h1><div class="contact">{{CONTACT}}</div></div>
+  <section><h2>Education</h2>{{EDUCATION}}</section>
+  <section class="{{EXP_HIDE}}"><h2>Experience</h2>{{EXPERIENCE}}</section>
+  <section class="{{PROJ_HIDE}}"><h2>Projects</h2>{{PROJECTS}}</section>
+  <section class="{{SKILL_HIDE}}"><h2>Technical Skills</h2><div class="skills">{{SKILLS}}</div></section>
+</body></html>

@@ -1,0 +1,149 @@
+# The Lair settings. Copy to settings.yaml (done automatically on first run) and fill in your profile.
+# Re-read on every ingest, so edits apply without restarting. settings.yaml is gitignored.
+
+profile:
+  first_name: Jane
+  middle_name: ""
+  last_name: Doe
+  legal_name: Jane Doe   # used when a form asks for your full legal name
+  email: jane.doe@example.com
+  phone: (555) 555-0100
+  location: Austin, TX
+  city: Austin
+  state: Texas
+  linkedin: https://www.linkedin.com/in/your-handle
+  github: https://github.com/your-handle
+  website: ""
+  school: University of Example
+  school_location: Austin, TX   # right side of the Education line (Jake's format)
+  school_aliases: [UEx]          # other exact spellings forms use for your school
+  school_search_terms: [UEx]     # typed into school search boxes before giving up
+  people_search_area: (Austin OR Texas)   # added to LinkedIn people searches for engineers
+  race_fallback: []              # options to pick when a form lacks your exact race answer (empty = ask you)
+  education_start: ""  # e.g. "Aug. 2023" -> "Aug. 2023 -- May 2027"; blank shows "Expected May 2027"
+  gpa: ""              # optional, shown after the degree
+  coursework: Data Structures & Algorithms, Software Engineering, Database Systems
+  degree: Bachelor of Science in Computer Science
+  degree_level: Bachelor's   # what to pick in "Degree" dropdowns
+  major: Computer Science
+  graduation: May 2027
+  graduation_month: "05"
+  graduation_year: "2027"
+  work_authorized: "Yes"
+  sponsorship: "No"
+  relocation_note: Based in Austin, TX
+  location_overrides: []   # e.g. - {match: "Chicago", location: "Chicago, IL", city: Chicago, state: Illinois}
+  current_company: ""   # blank = not employed right now; overrides ATS resume-parsing guesses
+
+filters:
+  # Example areas: Austin, Remote (US), Dallas, Chicago, California. Edit to taste.
+  # regexes, case-insensitive; a job is kept if ANY of its locations matches one and isn't excluded below
+  locations:
+    - "Austin|Round Rock|Cedar Park"                                       # Austin
+    - "Dallas|Plano|Irving|Richardson|Frisco|Addison|Fort Worth|\\bDFW\\b"   # Dallas / DFW
+    - "Chicago"                                                            # Chicago
+    - ", CA\\b|California|San Francisco|Los Angeles|San Diego|San Jose|Bay Area|Silicon Valley|Palo Alto|Mountain View|Sunnyvale|Santa Clara|Menlo Park|Cupertino|Irvine|Sacramento|Redwood City|San Mateo|Foster City|South San Francisco|Santa Monica|Pasadena"
+    - "remote|work from home|\\bWFH\\b|anywhere in the (US|U\\.S\\.|United States)"   # Remote
+  exclude_locations:    # a location matching these never counts, even if it matches an area above
+    - "Oakland"   # example: drop one city inside an area you otherwise keep
+    - "canada|toronto|vancouver|montreal|ontario|united kingdom|\\bUK\\b|london|ireland|india|bangalore|bengaluru|germany|berlin|europe|emea|mexico|brazil|singapore|australia|japan|israel|poland|netherlands|france|spain|philippines"   # remote jobs outside the US
+  preferred_locations:  # name: regex. Shown as a star on the board, boosted in fit scoring, filterable
+    Austin: "Austin|Round Rock|Cedar Park"
+    Remote: "remote|work from home|\\bWFH\\b"
+    Dallas: "Dallas|Plano|Irving|Richardson|Frisco|Addison|Fort Worth|\\bDFW\\b"
+    Chicago: "Chicago"
+    California: ", CA\\b|California|San Francisco|Los Angeles|San Diego|San Jose|Bay Area|Silicon Valley|Palo Alto|Mountain View|Sunnyvale|Santa Clara|Menlo Park|Cupertino|Irvine|Sacramento"
+  categories:           # Simplify categories to keep (other sources are not category-filtered)
+    - Software
+    - Software Engineering
+    - AI/ML/Data
+    - Data Science, AI & Machine Learning
+    - Quant
+  exclude_titles:       # regexes, case-insensitive
+    - "\\b(senior|sr\\.?|staff|principal|lead|manager|director)\\b"
+    - "\\bph\\.?d\\b"
+    - "Language Specialist|AI Trainer"
+    # no IT / help desk roles
+    - "help ?desk|desktop support|\\bit support|technical support|service desk|sys ?admin|systems administrator|\\bit (specialist|technician|analyst)\\b"
+    # not software: other engineering disciplines
+    - "\\b(mechanical|electrical|civil|chemical|manufacturing|hardware|structural|industrial|process|quality|field|sales) engineer"
+  include_titles:       # lists without categories (vanshb03) keep only titles like these: software + AI/ML/data
+    - "software|developer|\\bswe\\b|programmer|full[- ]?stack|back[- ]?end|front[- ]?end|\\bweb\\b|mobile|\\bios\\b|android"
+    - "machine learning|\\bml\\b|\\bai\\b|artificial intelligence|deep learning|computer vision|\\bnlp\\b|\\bllm|mlops|data scien|data engineer|applied scien|research engineer"
+    - "platform engineer|cloud engineer|devops|site reliability|\\bsre\\b|infrastructure engineer|security engineer|forward deployed"
+  intern_titles:
+    - "\\bintern(ship)?\\b"
+    - "co-?op"
+
+searches:               # used by LinkedIn / Handshake / Google Jobs
+  keywords:
+    - software engineer new grad
+    - software engineer intern
+    - entry level software developer
+    - machine learning engineer new grad
+    - machine learning engineer intern
+    - AI engineer entry level
+    - data scientist new grad
+  locations:
+    - United States       # anywhere in the US
+    - United States (remote)
+  max_per_run: 50
+
+sources:
+  simplify: true          # Simplify new grad list
+  simplify_interns: true  # Simplify Summer 2027 internships (SWE + AI/ML/Data categories)
+  speedyapply: true       # speedyapply 2027 SWE (intern + new grad)
+  speedyapply_ai: true    # speedyapply 2027 AI/ML (intern + new grad)
+  vanshb03: true          # vanshb03 New Grad 2027 + Summer 2027 internships (title-filtered: software + AI/ML)
+  linkedin: false       # needs a one-time login in the bot browser (see README)
+  handshake: false      # same
+  google_jobs: true     # only runs if SERPAPI_KEY is set
+
+autopilot:
+  idle_minutes: 10          # no mouse/keyboard input this long -> you're "away"
+  ingest_every_hours: 2
+  batch_hour: 2             # nightly Haiku batch scoring runs after this local hour (2 = 2am)
+  keep_awake: false         # keep the PC from sleeping while the autopilot is on (toggle in Settings)
+  fit_threshold: 65         # only act on jobs Claude scores >= this (0-100)
+  max_post_age_days: 14     # autopilot applies ONLY to postings this new, newest first
+  caps:                     # per day (local date)
+    applications: 25
+    emails: 20
+    linkedin: 10
+  quiet_hours:              # emails only inside this window, Central time, weekdays
+    timezone: America/Chicago
+    start: "08:00"
+    end: "18:00"
+    weekdays_only: true
+  auto_submit_ats: [greenhouse, lever, ashby]   # Workday/iCIMS go to "Needs me"
+  outreach_roles: [recruiter, engineer, leader]
+  emails_per_job: 3
+  linkedin_enabled: false   # not implemented: LinkedIn bans automated messaging
+  blocklist: []             # company names to never apply to or contact, e.g. ["Acme Corp"]
+
+resume:                     # which resume each application sends (always Jake's format)
+  mode: when_needed         # when_needed: base resume unless the posting needs tailoring (Haiku decides) |
+                            # base_only: always the base resume | always: tailor every application
+                            # uploads are always named First_Last_Resume.pdf
+
+codex:                      # Codex CLI reviews every tailored resume, email and LinkedIn note Claude writes.
+  enabled: true             # uses your `codex login` (ChatGPT plan), not an API key
+  revise: true              # on "fix"/"block", Claude rewrites once with Codex's notes, then Codex checks again
+  gate: true                # autopilot never submits/sends anything Codex marks "block"
+  hold_on: []               # also hold these verdicts, e.g. [fix] to only send what Codex fully approves
+  on_error: hold            # Codex couldn't run: hold (go to Needs me) or allow. Dry runs always continue.
+  model: ""                 # blank = Codex default
+  reasoning_effort: ""      # blank = default; low/medium/high
+  timeout_seconds: 300
+
+budget:                     # Claude API spend limits. At 80%: warning banner. At 100%: autopilot pauses,
+  monthly_usd: 20           # manual buttons ask "over budget, run anyway?". Only you can change these (Settings page).
+  daily_usd: 0              # 0 = no daily limit; the monthly cap still applies
+
+prices:                     # USD per million tokens, standard rate (batch jobs cost half)
+  claude-sonnet-5-5: {in: 2.0, out: 10.0}
+  claude-haiku-5-5: {in: 0.10, out: 0.50}   # prompts up to 100K tokens
+
+serpapi:
+  monthly_free: 250
+  stop_at: 240              # searches per month before SerpAPI is skipped

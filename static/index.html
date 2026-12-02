@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Lair</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+
+<canvas id="cave" aria-label="Third-person view of a hooded hero with a robot sidekick on a stone bridge, walking to a computer under a giant screen."></canvas>
+<div class="vignette" aria-hidden="true"></div>
+
+<!-- cave HUD -->
+<div class="cave-hud">
+  <div class="hud-brand"><span class="dot"></span>The Lair <span class="hud-state" id="hud-state">online</span></div>
+  <div class="hud-actions">
+    <button class="chip" id="btn-sound">Sound: Off</button>
+    <button class="chip" id="btn-quality">Quality: High</button>
+  </div>
+  <div class="hud-hint">W A S D or arrows walk &middot; Shift run &middot; E use the computer &middot; click the big screen</div>
+</div>
+<div class="use-prompt" id="use-prompt"><kbd>E</kbd> Use the computer</div>
+<div class="away-banner" id="away-banner">Autopilot is working while you're away. Move the mouse to come back.</div>
+
+<!-- computer UI -->
+<div class="ui" id="ui" aria-hidden="true">
+  <aside class="side">
+    <div class="brand"><span class="logo"></span>Lair</div>
+    <nav id="nav">
+      <button data-view="board" class="active">Board</button>
+      <button data-view="applied">Applied</button>
+      <button data-view="people">People</button>
+      <button data-view="outreach">Outreach</button>
+      <button data-view="autopilot">Autopilot <span class="badge" id="needs-badge" hidden>0</span></button>
+      <button data-view="answers">Answers</button>
+      <button data-view="costs">Costs</button>
+      <button data-view="settings">Settings</button>
+      <button id="nav-claude" class="nav-claude">Claude <kbd>Ctrl `</kbd></button>
+    </nav>
+    <div class="side-foot">
+      <label class="toggle"><input type="checkbox" id="away-toggle"><span></span>Away</label>
+      <button class="ghost" id="btn-leave">Leave computer <kbd>Esc</kbd></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="banner warn" id="banner-key" hidden>
+      <b>Claude isn't connected.</b> Tailoring, fit scores, notes and emails are off until you connect it.
+      <ol><li>In a terminal run <code>ant auth login</code> and sign in, <i>or</i> set <code>ANTHROPIC_API_KEY=sk-ant-...</code> in <code>.env</code>.</li><li>Restart: run <code>stop-lair.ps1</code>, then open The Lair again.</li></ol>
+    </div>
+    <div class="banner warn" id="banner-budget" hidden></div>
+    <div class="banner" id="banner-dry" hidden>Dry run is on. The autopilot fills applications and drafts emails but does not submit or send. Set <code>DRY_RUN=false</code> in <code>.env</code> when you're ready.</div>
+
+    <header class="top">
+      <div>
+        <h1 id="view-title">Board</h1>
+        <div class="sub" id="view-sub">Every job that matches your filters</div>
+      </div>
+      <div class="top-actions">
+        <button class="spend-pill" id="spend-pill" title="Claude API spend this month (open Costs)">$0.00 / $20</button>
+        <button class="btn" id="btn-refresh">Refresh jobs</button>
+        <button class="btn kill" id="btn-pause"><span class="led"></span><span id="pause-label">Pause autopilot</span></button>
+      </div>
+    </header>
+
+    <section class="stats" id="stats">
+      <div class="card"><span>Jobs</span><b id="st-total">0</b></div>
+      <div class="card"><span>New 24h</span><b id="st-new">0</b></div>
+      <div class="card"><span>Tailored</span><b id="st-tailored">0</b></div>
+      <div class="card"><span>Applied</span><b id="st-applied">0</b></div>
+      <div class="card"><span>Interviews</span><b id="st-interviewing">0</b></div>
+      <div class="card"><span>Offers</span><b id="st-offers">0</b></div>
+      <div class="card"><span>Apps this week</span><b id="st-week">0</b></div>
+    </section>
+
+    <!-- board + applied share the table -->
+    <section class="view panel" id="view-jobs">
+      <div class="filters">
+        <input id="f-search" type="search" placeholder="Search company or title" aria-label="search">
+        <select id="f-source" aria-label="source"><option value="">All sources</option><option>simplify</option><option>speedyapply</option><option>linkedin</option><option>handshake</option><option>google</option></select>
+        <select id="f-kind" aria-label="kind"><option value="">All kinds</option><option value="newgrad">New grad</option><option value="intern">Intern</option></select>
+        <select id="f-status" aria-label="status"><option value="">All statuses</option></select>
+        <select id="f-location" aria-label="location"><option value="">Anywhere</option><option value="remote">Remote</option><option value="us">United States</option></select>
+        <select id="f-posted" aria-label="date posted"><option value="">Any date</option><option value="1">Past 24h</option><option value="3">Past 3 days</option><option value="7">Past week</option><option value="30">Past month</option></select>
+        <span class="count" id="f-count"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="jobs">
+          <thead><tr>
+            <th data-sort="company">Company</th><th data-sort="title">Role</th><th data-sort="location">Location</th><th data-sort="pay">Pay</th>
+            <th data-sort="fit">Fit</th><th data-sort="age">Posted</th><th data-sort="status">Status</th>
+          </tr></thead>
+          <tbody id="job-rows"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden>No jobs match these filters.</div>
+      </div>
+    </section>
+
+    <section class="view panel" id="view-people" hidden></section>
+    <section class="view panel" id="view-outreach" hidden></section>
+    <section class="view" id="view-autopilot" hidden></section>
+    <section class="view" id="view-costs" hidden></section>
+    <section class="view" id="view-settings" hidden></section>
+    <section class="view" id="view-answers" hidden></section>
+  </main>
+
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <button class="icon-btn close" id="drawer-close" aria-label="Close">&times;</button>
+    <div id="drawer-body"></div>
+  </aside>
+
+  <!-- Claude Code chat (talks to bridge/claude_bridge.py on localhost:8766) -->
+  <aside class="chat" id="chat" aria-hidden="true" aria-label="Claude Code chat">
+    <header class="chat-head" title="Drag to move. Double-click to dock it back on the right.">
+      <div><b>Claude Code</b> <span class="chat-state" id="chat-state">offline</span><div class="hint" id="chat-session"></div></div>
+      <div class="chat-head-actions">
+        <button class="btn small" id="chat-undo" title="git revert the last Claude commit">Undo last change</button>
+        <button class="btn small" id="chat-new">New session</button>
+        <button class="icon-btn" id="chat-close" aria-label="Close chat">&times;</button>
+      </div>
+    </header>
+    <label class="toggle chat-auto"><input type="checkbox" id="chat-auto"><span></span>Auto-approve file edits (stays on until you turn it off)</label>
+    <div class="chat-log" id="chat-log" aria-live="polite"></div>
+    <div class="chat-quick">
+      <button class="chip-btn" data-quick="error">Explain last error</button>
+      <button class="chip-btn" data-quick="restyle">Restyle…</button>
+    </div>
+    <div class="chat-input">
+      <textarea id="chat-text" rows="2" placeholder="Ask Claude Code to change this app. Enter to send, Shift+Enter for a new line, Esc to interrupt."></textarea>
+      <button class="btn primary small" id="chat-send">Send</button>
+    </div>
+  </aside>
+</div>
+
+<!-- while you were away -->
+<div class="modal" id="report" hidden>
+  <div class="modal-card">
+    <button class="icon-btn close" id="report-close" aria-label="Close">&times;</button>
+    <h2>While you were away</h2>
+    <div class="sub" id="report-range"></div>
+    <div id="report-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* keep the Grammarly extension out of every text field, including ones added later */
+(() => {
+  const off = el => { el.setAttribute('data-gramm', 'false'); el.setAttribute('data-gramm_editor', 'false'); el.setAttribute('data-enable-grammarly', 'false'); };
+  const scan = root => root.querySelectorAll?.('textarea, input, [contenteditable]').forEach(off);
+  off(document.body); scan(document);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches('textarea, input, [contenteditable]')) off(n); scan(n); } }))).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
+<script src="ui.js"></script>
+<script src="chat.js"></script>
+<script>{ const s = document.createElement('script'); s.src = /[?&]side\b/.test(location.search) ? 'cave2d.js' : 'cave3p.js'; s.async = false; document.body.appendChild(s); }</script>
+</body>
+</html>
